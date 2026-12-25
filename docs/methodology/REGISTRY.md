@@ -8508,7 +8508,8 @@ Newey-West-style Bartlett temporal HAC on panel data.
   `time=`, `post` is taken as the period, and a unit with several rows at one `post`
   value raises `ValueError`. An unbalanced panel in which no unit has two rows at one
   `post` value, though units are observed at different dates, cannot be told apart from a
-  two-period panel: pass `time=` there too. With one row per unit and `post` value
+  two-period panel: pass `time=` there too. A `time=` label that a unit has at both
+  `post` values (a month without its year, for example) raises `ValueError`. With one row per unit and `post` value
   the result is the same as before. Until 4.3, longer panels were accepted silently with `post`
   as the period, so the spatial sum paired rows of different dates and
   `conley_lag_cutoff` counted `post` steps (on a balanced panel without covariates that is

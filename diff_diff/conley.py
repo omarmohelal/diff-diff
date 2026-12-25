@@ -241,6 +241,14 @@ def _static_conley_time(
         raise ValueError(f"Time column '{time}' not found in data")
     if data[time].isna().any():
         raise ValueError(f"Time column '{time}' has missing values")
+    dates = data[[unit, time, post]].dropna().drop_duplicates()
+    if dates.duplicated([unit, time]).any():
+        raise ValueError(
+            f"Time column '{time}' does not separate the periods: some '{unit}' values have "
+            f"rows with '{post}' = 0 and '{post}' = 1 at the same '{time}' value (a month "
+            "without its year, for example). The Conley sums would treat them as one "
+            "period. Pass a column with one value per calendar period as time=."
+        )
     return time
 
 

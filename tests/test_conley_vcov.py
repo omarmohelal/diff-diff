@@ -2350,6 +2350,19 @@ class TestStaticConleyCalendar:
         with pytest.raises(ValueError, match="hole"):
             self._est(name).fit(df, time="hole", **self.KW)
 
+    @pytest.mark.parametrize("ordered", [False, True])
+    def test_label_on_both_sides_of_treatment_raises(self, name, ordered):
+        """January and February of two years, treatment from the second year."""
+        df = _static_panel(4)
+        df["month"] = df["t"].map({0: "Jan", 1: "Feb", 2: "Jan", 3: "Feb"})
+        df["date"] = df["t"].map({0: "2020-01", 1: "2020-02", 2: "2021-01", 3: "2021-02"})
+        if ordered:
+            df["month"] = pd.Categorical(df["month"], categories=["Jan", "Feb"], ordered=True)
+        with pytest.raises(ValueError, match="'month' does not separate the periods"):
+            self._est(name).fit(df, time="month", **self.KW)
+        res = self._est(name).fit(df, time="date", **self.KW)
+        assert res.se == pytest.approx(_by_hand_se(df, name, 1), rel=1e-10)
+
     def test_time_without_conley_raises(self, name):
         import diff_diff
 
