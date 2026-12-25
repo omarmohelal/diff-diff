@@ -31,7 +31,12 @@ from diff_diff._base import BaseEstimator
 from diff_diff._treated_support import SUPPORT_ATTR, UNITS_PER_PRE_PERIOD, too_few_for
 from diff_diff.aggregation import resolve_inference_df
 from diff_diff.fit_ledger import _user_helper
-from diff_diff.results_base import Diagnostic, _coverage_pct, _validate_vcov_subblock
+from diff_diff.results_base import (
+    Diagnostic,
+    _calendar_order,
+    _coverage_pct,
+    _validate_vcov_subblock,
+)
 from diff_diff.utils import _get_critical_value
 
 #: Opening words of the small-sample warning for smoothness intervals at M = 0.
@@ -698,7 +703,7 @@ def _extract_calendar_container_params(
 
     # Registry geometry scoping: chronological boundary only.
     post_set = set(surface.post_periods)
-    sorted_labels = sorted(_all_labels)
+    sorted_labels = _calendar_order(surface)
     n_post = len(post_set)
     is_suffix = set(sorted_labels[-n_post:]) == post_set
     pre_labels = [p for p in sorted_labels if p not in post_set]
@@ -708,7 +713,7 @@ def _extract_calendar_container_params(
             "HonestDiD requires Registry-valid chronological geometry on "
             "a calendar-scale container: post_periods must be the suffix "
             "of the sorted period grid and the reference must be the last "
-            f"pre-period (got post_periods={sorted(post_set)}, "
+            f"pre-period (got post_periods={[p for p in sorted_labels if p in post_set]}, "
             f"reference={ref_period!r}, periods={sorted_labels}). The "
             "Rambachan-Roth restrictions are built positionally over "
             "consecutive differences around a single pre/post boundary; "
@@ -716,7 +721,8 @@ def _extract_calendar_container_params(
             "that system (see the Methodology Registry HonestDiD Note)."
         )
 
-    # String calendar labels: chronology is unverifiable, and every
+    # String calendar labels (an ordered categorical states its order and is
+    # exempt): chronology is unverifiable, and every
     # ordering step here (and in the FIT that produced a first-party
     # surface - the estimator sorts its calendar the same way) assumes
     # sorted() order. The Rambachan-Roth restrictions are positional over
@@ -725,7 +731,7 @@ def _extract_calendar_container_params(
     # silently shift the l_vec sensitivity target - warn loudly (the
     # pretrends string-label degradation convention; stacklevel=5 as for
     # the vcov-less warning below).
-    if any(isinstance(t, str) for t in _all_labels):
+    if not surface._declared_order and any(isinstance(t, str) for t in _all_labels):
         warnings.warn(
             "The event-study container carries STRING calendar labels; "
             "chronological order cannot be verified and is assumed to be "

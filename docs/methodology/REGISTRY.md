@@ -553,7 +553,7 @@ of `docs/v4-design.md`; `source="TwoWayFixedEffects"`, `estimation_spec` and
 the authoritative `post_periods` partition recorded as provenance). The
 static 0/1-dummy contract below is unchanged; in event-study mode `time=` is
 the CALENDAR column (keyword), and the static dummy parameter is `post=`
-(row M-082; `time=` was its deprecated alias through 3.13 and raises in static mode since 4.0, row M-083).
+(row M-082; `time=` was its deprecated alias through 3.13 and raises in static mode since 4.0, row M-083, except next to `post=` with `vcov_type="conley"`, row M-158).
 
 *Designs:*
 ```
@@ -590,6 +590,15 @@ retired at 4.0 with it, row M-007 done).
   (last half of the calendar) was a silent guess and is deliberately not
   carried into the merged mode - omission raises with a message naming the
   rejected default. The midpoint default is gone at 4.0 with the class.
+- **Note (order of the periods):** the default reference period, the rows of the
+  surface, and the calendar order that `HonestDiD`, `PreTrendsPower` and the plots
+  read from it follow the declared order of an ordered categorical `time` column
+  (observed categories only). Any other column sorts by value, so strings and
+  unordered categoricals sort alphabetically. Until 4.3 an ordered categorical
+  sorted by label too, which measured the estimates against the wrong default
+  reference. When its labels do not increase in the declared order (months 11, 12, 1,
+  2), `PreTrendsPower` cannot read distances from them and falls back to the
+  count-based direction, with a warning.
 
 *Inference:*
 - **Note:** the event-study mode auto-clusters at the unit level from 3.9
@@ -7872,7 +7881,7 @@ size record       the candidate's two size checks and their cause, kept on the s
 - **Note (fixed versus resampled outcomes):** units are resampled by default under random assignment (`resample_units=None` resolves to `True` there); with `treated_units` nothing is resampled and `resample_units=True` is refused. With `resample_units=False` the panel is used as observed and only the assignment is random; BDM note that in that case "the exact rejection rate we should expect is not known, and may be different from 5 percent even for a correctly sized test" (p.258), so the size check against `alpha` carries that caveat. Mizushima-Powell and Coglianese-Fang assign placebos on fixed outcomes.
 - **Note (declared adoption dates):** adoption periods are declared, not drawn. BDM's main design draws one passage year at random from an interior window; that variant is not implemented. Each declared period must be a period of the untreated panel with at least two earlier periods (a library minimum). With `treated_units` the declared period fixes the length of the post window, and every period at which a window of that shape fits is used as a placebo adoption date: the fixed-units counterpart of a drawn date, taken from Doudchenko et al. (2019).
 - **Note (units as the assignment level):** treatment is assigned, and units are resampled, at the level of the `unit` column. Designs whose assignment or dependence sits above the unit (survey designs, clusters of units) are not supported; `survey_design` is refused. With `resample_units=True`, a candidate whose `cluster` names a column other than the unit column is refused: a unit drawn twice gets a fresh id in the unit column only, so its copies would share one cluster and the candidate's inference would no longer be the one it has on the real panel. With `resample_units=False` the panel and its clusters are used as observed, so any cluster column is accepted. With `treated_units` a candidate whose `cluster` names a column other than the unit column is refused as well, for a different reason: the random-units check assigns placebo treatment unit by unit, so it would spread treatment over more clusters than the declared units occupy and could pass inference that fails for them.
-- **Note (Conley standard errors):** a candidate with `vcov_type="conley"` is refused. `DifferenceInDifferences` and static `TwoWayFixedEffects` take the Conley time dimension from the 0/1 post indicator they are fitted with, so on a multi-period placebo panel every pre-period (and every post-period) would be treated as one period, contradicting the within-calendar-period spatial sum and period-distance serial kernel of the Conley section below; under unit resampling, copies of a unit would also share one location.
+- **Note (Conley standard errors):** a candidate with `vcov_type="conley"` is refused. on a multi-period placebo panel `DifferenceInDifferences` and static `TwoWayFixedEffects` need the calendar column as `time=` (Conley section below), which is not passed to a candidate; under unit resampling, copies of a unit would also share one location.
 - **Note (anticipation):** a candidate with a non-zero `anticipation` is refused. Its aggregate averages periods before adoption, where no effect is injected, so bias and coverage would be scored against the wrong target.
 - **Note (common-timing candidates):** `DifferenceInDifferences` and `TwoWayFixedEffects` are fitted with a time-invariant group indicator and one post indicator, so they are refused under a staggered declaration.
 - **Note (calendar gaps):** `StackedDiD` needs the period just before adoption to exist. On a calendar with gaps it is refused by the pre-flight when every declared adoption period follows a gap; otherwise the affected replicates are counted as losses. With `treated_units` a window is taken by position in the sorted periods and can span a gap; a candidate that needs consecutive calendar periods (`StackedDiD`; `EfficientDiD` with `pt_assumption="post"`) loses those dates and draws, which count toward the 10% rule of each check, and is refused by the pre-flight only when it fits no placebo date.
@@ -8482,15 +8491,59 @@ Newey-West-style Bartlett temporal HAC on panel data.
 - **Panel block-decomposed (Phase 2):** Additionally pass the three
   co-required kwargs `conley_time` (n-length array), `conley_unit` (n-length
   array), and `conley_lag_cutoff=<int>` (non-negative). `TwoWayFixedEffects` (both
-  modes) auto-derives `conley_time` and `conley_unit` from the
-  estimator's `time` / `unit` column-name arguments; only
-  `conley_lag_cutoff` is set on the constructor.
+  modes) and `DifferenceInDifferences` take `conley_time` and `conley_unit` from
+  the `time` / `unit` column names passed to `fit`; only `conley_lag_cutoff` is
+  set on the constructor. A static fit may leave `time` out where `post` identifies
+  the period (Note on the calendar of static fits below).
 
 **Panel API restrictions (Phase 2 + Wave A):**
 - `DifferenceInDifferences(vcov_type="conley")` is supported (Wave A #118):
   pass `unit=<col>` as a fit-time argument to `fit(...)` (NOT on `__init__`;
-  unused unless Conley is set). DiD inherits the same panel block-decomposed
-  sandwich as TWFE on the two-period design.
+  unused unless Conley is set), and `time=<calendar col>` on panels with more than
+  two periods. DiD uses the same panel block-decomposed sandwich as TWFE.
+- **Note (calendar of static fits):** `DifferenceInDifferences` and static
+  `TwoWayFixedEffects` are fitted with a 0/1 `post` column, which is the calendar
+  only on a two-period panel. The `t` and `s` of the panel formula below are read from
+  `time=<calendar col>`, and the point estimate does not use that column. Without
+  `time=`, `post` is taken as the period, and a unit with several rows at one `post`
+  value raises `ValueError`. An unbalanced panel in which no unit has two rows at one
+  `post` value, though units are observed at different dates, cannot be told apart from a
+  two-period panel: pass `time=` there too. With one row per unit and `post` value
+  the result is the same as before. Until 4.3, longer panels were accepted silently with `post`
+  as the period, so the spatial sum paired rows of different dates and
+  `conley_lag_cutoff` counted `post` steps (on a balanced panel without covariates that is
+  the Conley SE of the data averaged to one row per unit and `post` value).
+  `time=` without `vcov_type="conley"` raises.
+  Mean SE and coverage of a 95% interval with 300 units, treatment correlated in space,
+  no effect, `conley_lag_cutoff=1`, 200 panels:
+
+  | Periods | Spatial | Serial | Spread of ATT | TWFE, `post` as period | TWFE, calendar | DiD, `post` as period | DiD, calendar |
+  |---|---|---|---|---|---|---|---|
+  | 4 | no | no | 0.105 | 0.092 (0.93) | 0.089 (0.92) | 0.131 (0.98) | 0.158 (1.00) |
+  | 4 | no | yes | 0.087 | 0.076 (0.91) | 0.063 (0.86) | 0.128 (0.95) | 0.162 (1.00) |
+  | 4 | yes | no | 0.398 | 0.179 (0.61) | 0.262 (0.81) | 0.262 (0.77) | 0.316 (0.88) |
+  | 4 | yes | yes | 0.325 | 0.151 (0.64) | 0.164 (0.67) | 0.325 (0.94) | 0.291 (0.91) |
+  | 8 | no | no | 0.080 | 0.065 (0.85) | 0.071 (0.90) | 0.110 (0.91) | 0.126 (1.00) |
+  | 8 | no | yes | 0.109 | 0.082 (0.86) | 0.064 (0.74) | 0.128 (0.92) | 0.134 (0.98) |
+  | 8 | yes | no | 0.301 | 0.128 (0.57) | 0.211 (0.83) | 0.195 (0.78) | 0.242 (0.87) |
+  | 8 | yes | yes | 0.401 | 0.164 (0.53) | 0.157 (0.56) | 0.298 (0.84) | 0.226 (0.70) |
+
+  The calendar version covers better where the correlation is spatial within a period. With
+  serial correlation it can cover less. Coverage of the 8-period calendar version by
+  `conley_lag_cutoff`:
+
+  | Spatial | Serial | TWFE, cutoff 1 / 3 / 7 | DiD, cutoff 1 / 3 / 7 |
+  |---|---|---|---|
+  | no | yes | 0.74 / 0.79 / 0.88 | 0.98 / 0.99 / 0.98 |
+  | yes | no | 0.83 / 0.83 / 0.83 | 0.87 / 0.89 / 0.86 |
+  | yes | yes | 0.56 / 0.56 / 0.57 | 0.70 / 0.74 / 0.70 |
+
+  In this simulation, with serial correlation alone, a longer cutoff improved coverage for
+  TWFE (DiD was above 0.95 at every cutoff). With both kinds, neither estimator reached
+  0.95 at any of the three cutoffs. The panel formula leaves out pairs of neighboring
+  units in different periods (GitHub issue #1134), and no setting adds them; adding them
+  by hand (spatial times serial kernel, cutoff 7) gave 0.63 for TWFE and 0.77 for DiD, so
+  they are only part of the gap here.
 - `SyntheticDiD(vcov_type="conley")` raises `TypeError`. SyntheticDiD uses
   bootstrap/jackknife/placebo variance, not the analytical sandwich.
 - TWFE's default auto-cluster on the Conley path is silently dropped (no
@@ -8552,7 +8605,9 @@ difference is 89, so a `lag_cutoff=1` request silently drops valid lag-1
 serial pairs in R. diff-diff normalizes `time` to dense panel-period codes
 `0..T-1` via `np.unique(return_inverse=True)` before the lag computation,
 so `conley_lag_cutoff` always counts panel periods regardless of label
-encoding (int year, YYYYMM, datetime64, `pd.Period`, strings). On dense
+encoding (int year, YYYYMM, datetime64, `pd.Period`, strings). An ordered
+categorical counts in the declared order of its observed categories; every other
+label sorts by value (strings alphabetically, also in an unordered categorical). On dense
 integer labels (the parity-test convention), the two paths produce
 bit-identical results. For non-dense encodings, diff-diff is the more
 robust default; pass `time` as a dense integer index for bit-exact R parity.
@@ -8708,6 +8763,7 @@ metrics (`"haversine"`, `"euclidean"`) satisfy this by construction.
 **Edge cases / restrictions:**
 - `DifferenceInDifferences(vcov_type="conley")` is supported (Wave A #118): pass `unit=<col>` to `fit(...)` (NOT on `__init__`; unused unless Conley is set; not part of `get_params()` / `set_params()`).
 - `TwoWayFixedEffects` (both modes) / `DifferenceInDifferences` `+ vcov_type="conley"` without `conley_lag_cutoff` → `ValueError`.
+- `DifferenceInDifferences` / static `TwoWayFixedEffects` `(vcov_type="conley")` without `time=` when a unit has several rows with one `post` value → `ValueError`; `time=` on a static fit without Conley → `ValueError`.
 - `DifferenceInDifferences` / the TWFE event-study `spec="pooled"` lane (which otherwise runs without a unit id) `(vcov_type="conley")` without `unit=` at fit-time → `ValueError`.
 - `TwoWayFixedEffects(vcov_type="conley", cluster=<col>)` is supported (Wave A #119): combined spatial + cluster product kernel applies. The cluster must be time-invariant within each unit on the panel path (validator-enforced). TWFE's default auto-cluster is silently dropped on the Conley path; explicit cluster is required to opt in.
 - `DifferenceInDifferences(vcov_type="conley", cluster=<col>)`: combined kernel applies; same time-invariance contract on the panel path. DiD has no auto-cluster, so the cluster choice is fully explicit.

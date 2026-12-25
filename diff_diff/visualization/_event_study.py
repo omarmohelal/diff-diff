@@ -1347,6 +1347,7 @@ def plot_honest_event_study(
 
     # Extract data from original results
     from diff_diff.results_base import EventStudyResults as _ESR
+    from diff_diff.results_base import _calendar_order
 
     stored_ci_lower: Optional[Dict[Any, float]] = None
     stored_ci_upper: Optional[Dict[Any, float]] = None
@@ -1386,7 +1387,7 @@ def plot_honest_event_study(
         # the caller's label.
         _anchor_period = reference_period if reference_period in _ref_labels else None
         if periods is None:
-            periods = sorted(effects_dict.keys())
+            periods = [k for k in _calendar_order(original_results) if k in effects_dict]
         else:
             _missing = [p for p in periods if p not in effects_dict]
             if _missing:
@@ -1499,7 +1500,15 @@ def plot_honest_event_study(
         honest_ci_upper = [np.nan if p == _anchor_period else honest_results.ci_ub for p in periods]
 
     if backend == "plotly":
+        labels = None
+        if getattr(original_results, "_declared_order", False):
+            # Plotly would sort the labels again: draw at positions, as matplotlib does.
+            labels, periods = list(periods), list(range(len(periods)))
+            reference_period = (
+                labels.index(reference_period) if reference_period in labels else None
+            )
         return _render_honest_event_study_plotly(
+            labels=labels,
             periods=periods,
             effects=effects,
             original_ci_lower=original_ci_lower,
@@ -1648,6 +1657,7 @@ def _render_honest_event_study_mpl(
 
 def _render_honest_event_study_plotly(
     *,
+    labels=None,
     periods,
     effects,
     original_ci_lower,
@@ -1743,6 +1753,16 @@ def _render_honest_event_study_plotly(
         )
 
     _plotly_default_layout(fig, title=title, xlabel=xlabel, ylabel=ylabel)
+    if labels is not None:
+        # ``periods`` are positions: show the labels on the ticks and on hover.
+        fig.update_xaxes(tickmode="array", tickvals=periods, ticktext=[str(p) for p in labels])
+        fig.for_each_trace(
+            lambda t: t.update(
+                customdata=[str(labels[x]) for x in t.x],
+                hovertemplate="Period: %{customdata}<br>Effect: %{y:.4f}<extra></extra>",
+            ),
+            selector=dict(mode="markers"),
+        )
 
     if show:
         fig.show()

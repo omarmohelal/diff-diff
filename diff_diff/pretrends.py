@@ -37,7 +37,7 @@ from scipy import optimize, stats
 
 from diff_diff._base import BaseEstimator
 from diff_diff.fit_ledger import _user_helper
-from diff_diff.results_base import Diagnostic, _validate_vcov_subblock
+from diff_diff.results_base import Diagnostic, _calendar_order, _validate_vcov_subblock
 
 # Absolute error tolerance requested from scipy.stats.multivariate_normal.cdf
 # (randomized Genz QMC integration). SciPy >= 1.16 accepts ``rng``, so the
@@ -2152,7 +2152,7 @@ class PreTrendsPower(BaseEstimator):
         # The calendar complement rule for the declared pre grid; the
         # eligible set then drops the reference and unusable-inference rows
         # in CHRONOLOGICAL (sorted) order.
-        declared_pre = [p for p in sorted(_all_labels) if p not in post_set]
+        declared_pre = [p for p in _calendar_order(surface) if p not in post_set]
         if len(declared_pre) == 0:
             raise ValueError(
                 "No pre-treatment periods found in results. "
@@ -2236,7 +2236,32 @@ class PreTrendsPower(BaseEstimator):
         # semantics): numeric/Period/Timestamp labels subtract to Roth
         # relative offsets; string labels degrade to None with the
         # helper's pinned UserWarning (MDV then NOT in gamma units).
-        relative_times = _coerce_relative_times_from_reference(estimated_pre_periods, ref)
+        if not surface._declared_order:
+            relative_times = _coerce_relative_times_from_reference(estimated_pre_periods, ref)
+        else:
+            # Label differences are distances only where the labels run with the
+            # declared order (not for months 11 < 12 < 1 < 2). Every period between
+            # the tested ones and the reference counts, tested or not.
+            rows = [_by_label[p] for p in estimated_pre_periods]
+            first, last = min(*rows, _by_label[ref]), max(*rows, _by_label[ref])
+            relative_times = _coerce_relative_times_from_reference(
+                _all_labels[first : last + 1], ref
+            )
+            if relative_times is None:
+                pass
+            elif np.all(np.diff(relative_times) > 0):
+                relative_times = relative_times[np.array(rows) - first]
+            else:
+                warnings.warn(
+                    "PreTrendsPower: the period labels do not increase in the order the "
+                    "time column declares, so relative times cannot be read from them. "
+                    "Linear-violation weights use the count-based direction and the "
+                    "reported MDV is not in Roth (2022) gamma units. Number the periods "
+                    "in order to obtain it.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+                relative_times = None
         return effects, ses, vcov, n_pre, relative_times, covariance_source
 
     def _extract_container_pre_period_params(
