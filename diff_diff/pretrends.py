@@ -29,7 +29,7 @@ import datetime
 import inspect
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Literal, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -332,9 +332,19 @@ def _elapsed_ns_unchecked(x: Any) -> Optional[Tuple[str, int]]:
     return kind, int(value.view("i8")) * _NS_PER_UNIT[unit] * int(count)
 
 
+def _are_consecutive_whole_numbers(labels: Iterable[Any]) -> bool:
+    """Whether the labels, in some order, read as n, n + 1, n + 2, ..."""
+    try:
+        numbers = sorted({int(label) for label in labels})
+    except (TypeError, ValueError):
+        return False
+    return numbers[-1] - numbers[0] == len(numbers) - 1
+
+
 def _coerce_relative_times_from_reference(
     estimated_pre_periods: List[Any],
     reference_period: Any,
+    calendar: Optional[List[Any]] = None,
 ) -> Optional[np.ndarray]:
     """
     Convert ``estimated_pre_periods`` to Roth-style relative-time offsets
@@ -352,6 +362,10 @@ def _coerce_relative_times_from_reference(
 
     - Numeric (``int`` / ``float`` / ``np.int64``): direct ``float()``
       coercion gives the correct relative offset.
+    - Strings: read as numbers only when all periods from the tested ones to
+      the reference (``calendar``; default the labels given) are consecutive
+      whole numbers, such as years. ``"202312", "202401"`` are one month
+      apart, not 89.
     - ``pandas.Period`` / ``pandas.Timestamp`` / ``np.datetime64``: period
       arithmetic returns an offset / ``Timedelta`` that we coerce to a
       float via ``.n`` (for Period frequencies); datetime, date and
@@ -384,8 +398,12 @@ def _coerce_relative_times_from_reference(
                 dtype=float,
             )
 
-    # Path 2a: direct float coercion (numeric scalars).
+    # Path 2a: direct float coercion (numeric scalars, strings that count periods).
+    labels = [*estimated_pre_periods, reference_period]
     try:
+        if any(isinstance(label, str) for label in labels):
+            if not _are_consecutive_whole_numbers(calendar or labels):
+                raise ValueError
         ref_float = float(reference_period)
         return np.asarray(
             [float(p) - ref_float for p in estimated_pre_periods],
@@ -2236,17 +2254,18 @@ class PreTrendsPower(BaseEstimator):
         # semantics): numeric/Period/Timestamp labels subtract to Roth
         # relative offsets; string labels degrade to None with the
         # helper's pinned UserWarning (MDV then NOT in gamma units).
+        rows = [_by_label[p] for p in estimated_pre_periods]
+        first, last = min(*rows, _by_label[ref]), max(*rows, _by_label[ref])
+        calendar = _all_labels[first : last + 1]
         if not surface._declared_order:
-            relative_times = _coerce_relative_times_from_reference(estimated_pre_periods, ref)
+            relative_times = _coerce_relative_times_from_reference(
+                estimated_pre_periods, ref, calendar
+            )
         else:
             # Label differences are distances only where the labels run with the
             # declared order (not for months 11 < 12 < 1 < 2). Every period between
             # the tested ones and the reference counts, tested or not.
-            rows = [_by_label[p] for p in estimated_pre_periods]
-            first, last = min(*rows, _by_label[ref]), max(*rows, _by_label[ref])
-            relative_times = _coerce_relative_times_from_reference(
-                _all_labels[first : last + 1], ref
-            )
+            relative_times = _coerce_relative_times_from_reference(calendar, ref)
             if relative_times is None:
                 pass
             elif np.all(np.diff(relative_times) > 0):

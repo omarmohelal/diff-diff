@@ -207,3 +207,43 @@ def test_plots_use_the_declared_order(panel):
     ):
         assert [t.get_text() for t in ax.get_xticklabels()] == MONTHS
         plt.close(ax.figure)
+
+
+@pytest.mark.parametrize("form", ["wald", "nis"])
+@pytest.mark.parametrize("ordered", [False, True], ids=["strings", "ordered"])
+def test_digit_strings_are_numbers_only_when_consecutive(panel, form, ordered):
+    """Months "202312", "202401" are one period apart, so they are not subtracted."""
+
+    def power(labels, pre_periods=None):
+        values = pd.Series([labels[t] for t in panel["t"]])
+        if ordered and isinstance(labels[0], str):
+            values = pd.Categorical(values, categories=labels, ordered=True)
+        surface = TwoWayFixedEffects().fit(
+            panel.assign(when=values),
+            outcome="y",
+            treatment="treated",
+            unit="unit",
+            time="when",
+            event_study=True,
+            post_periods=labels[-3:],
+        )
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            res = PreTrendsPower(violation_type="linear", pretest_form=form).fit(
+                surface, pre_periods=pre_periods
+            )
+        return res, any("not numeric or datetime-like" in str(w.message) for w in caught)
+
+    months = list(pd.period_range("2023-12", periods=6, freq="M"))
+    truth, _ = power(months)
+    np.testing.assert_array_equal(truth.violation_weights, [2, 1])
+    codes, fell_back = power([m.strftime("%Y%m") for m in months])
+    assert fell_back and codes.violation_weights[0] < 2
+    years, fell_back = power([str(2015 + k) for k in range(6)])
+    assert not fell_back
+    np.testing.assert_array_equal(years.violation_weights, [2, 1])
+    assert years.mdv == truth.mdv
+    # A period left out of the test does not break the count.
+    first, fell_back = power([str(2015 + k) for k in range(6)], pre_periods=["2015"])
+    assert not fell_back
+    np.testing.assert_array_equal(first.violation_weights, [2])
