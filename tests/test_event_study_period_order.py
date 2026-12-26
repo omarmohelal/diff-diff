@@ -243,6 +243,9 @@ def test_digit_strings_are_numbers_only_when_consecutive(panel, form, ordered):
     assert not fell_back
     np.testing.assert_array_equal(years.violation_weights, [2, 1])
     assert years.mdv == truth.mdv
+    # "10" sorts before "8" and "9", and "01" and "1" are two periods with one number.
+    for labels in (["10", "8", "9", "91", "92", "93"], ["01", "1", "2", "3", "4", "5"]):
+        assert power(labels)[1]
     # A period left out of the test does not break the count.
     first, fell_back = power([str(2015 + k) for k in range(6)], pre_periods=["2015"])
     assert not fell_back

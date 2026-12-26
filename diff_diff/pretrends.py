@@ -333,12 +333,12 @@ def _elapsed_ns_unchecked(x: Any) -> Optional[Tuple[str, int]]:
 
 
 def _are_consecutive_whole_numbers(labels: Iterable[Any]) -> bool:
-    """Whether the labels, in some order, read as n, n + 1, n + 2, ..."""
+    """Whether the labels, in the order given, read as n, n + 1, n + 2, ..."""
     try:
-        numbers = sorted({int(label) for label in labels})
+        numbers = [int(label) for label in labels]
     except (TypeError, ValueError):
         return False
-    return numbers[-1] - numbers[0] == len(numbers) - 1
+    return numbers == list(range(numbers[0], numbers[0] + len(numbers)))
 
 
 def _coerce_relative_times_from_reference(
@@ -363,8 +363,8 @@ def _coerce_relative_times_from_reference(
     - Numeric (``int`` / ``float`` / ``np.int64``): direct ``float()``
       coercion gives the correct relative offset.
     - Strings: read as numbers only when all periods from the tested ones to
-      the reference (``calendar``; default the labels given) are consecutive
-      whole numbers, such as years. ``"202312", "202401"`` are one month
+      the reference (``calendar``, in calendar order; default the labels
+      given) are consecutive whole numbers, such as years. ``"202312", "202401"`` are one month
       apart, not 89.
     - ``pandas.Period`` / ``pandas.Timestamp`` / ``np.datetime64``: period
       arithmetic returns an offset / ``Timedelta`` that we coerce to a
