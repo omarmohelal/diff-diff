@@ -2265,7 +2265,7 @@ class PreTrendsPower(BaseEstimator):
             # Label differences are distances only where the labels run with the
             # declared order (not for months 11 < 12 < 1 < 2). Every period between
             # the tested ones and the reference counts, tested or not.
-            relative_times = _coerce_relative_times_from_reference(calendar, ref)
+            relative_times = _coerce_relative_times_from_reference(calendar, ref, calendar)
             if relative_times is None:
                 pass
             elif np.all(np.diff(relative_times) > 0):
